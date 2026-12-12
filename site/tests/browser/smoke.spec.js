@@ -1,10 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
-test('опубликованный дневник сохраняет вакансии после обновления', async ({ page }) => {
-  const { SMOKE_BASE_URL, SMOKE_TEST_EMAIL, SMOKE_TEST_PASSWORD } = process.env;
+test('опубликованный дневник сохраняет вакансии после обновления', async ({ page, request }) => {
+  const { GITHUB_SHA, SMOKE_BASE_URL, SMOKE_TEST_EMAIL, SMOKE_TEST_PASSWORD } = process.env;
   if (!SMOKE_BASE_URL || !SMOKE_TEST_EMAIL || !SMOKE_TEST_PASSWORD) {
     throw new Error('Для smoke-теста укажите SMOKE_BASE_URL, SMOKE_TEST_EMAIL и SMOKE_TEST_PASSWORD.');
+  }
+
+  test.setTimeout(75_000);
+  if (GITHUB_SHA) {
+    const base = SMOKE_BASE_URL.endsWith('/') ? SMOKE_BASE_URL : `${SMOKE_BASE_URL}/`;
+    const releaseUrl = new URL('release.json', base);
+    releaseUrl.searchParams.set('sha', GITHUB_SHA);
+    await expect.poll(async () => {
+      const response = await request.get(releaseUrl.href, { headers: { 'Cache-Control': 'no-cache' } });
+      return response.ok() ? (await response.json()).sha : null;
+    }, { timeout: 30_000 }).toBe(GITHUB_SHA);
   }
 
   const company = `Проверка выпуска ${randomUUID()}`;

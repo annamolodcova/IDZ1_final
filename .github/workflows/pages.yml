@@ -43,6 +43,9 @@ jobs:
           PAGES_BASE_PATH: /${{ github.event.repository.name }}/
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      - name: Записать коммит выпуска
+        if: github.event_name == 'push'
+        run: printf '{"sha":"%s"}\n' "$GITHUB_SHA" > dist/release.json
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name == 'push'
         with:
