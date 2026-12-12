@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export default function ConfirmDialog({
   title,
@@ -9,6 +9,21 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const confirm = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm();
+    } catch {
+      setError('Действие не выполнено. Попробуйте ещё раз.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const cancelRef = useRef(null);
   const dialogRef = useRef(null);
 
@@ -18,7 +33,7 @@ export default function ConfirmDialog({
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !busy) {
         event.stopPropagation();
         onCancel();
       }
@@ -26,7 +41,7 @@ export default function ConfirmDialog({
     // capture: диалог закрывается первым и не даёт Esc дойти до формы под ним
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [onCancel]);
+  }, [busy, onCancel]);
 
   // Клавиатурная ловушка: Tab не выпускает фокус из диалога.
   useEffect(() => {
@@ -56,7 +71,7 @@ export default function ConfirmDialog({
     <div
       className="modal-overlay modal-overlay-top"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onCancel();
+        if (!busy && event.target === event.currentTarget) onCancel();
       }}
     >
       <div
@@ -70,14 +85,16 @@ export default function ConfirmDialog({
           {title}
         </h2>
         <p className="confirm-message">{message}</p>
+        {error && <p className="warning-banner" role="alert">{error}</p>}
         <div className="confirm-actions">
-          <button ref={cancelRef} type="button" className="btn" onClick={onCancel}>
+          <button ref={cancelRef} type="button" className="btn" onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </button>
           <button
             type="button"
             className={`btn ${tone === 'danger' ? 'btn-danger' : 'btn-primary'}`}
-            onClick={onConfirm}
+            onClick={confirm}
+            disabled={busy}
           >
             {confirmLabel}
           </button>

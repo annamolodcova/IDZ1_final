@@ -27,9 +27,11 @@ export function buildExportPayload(vacancies, user) {
 }
 
 export function downloadJson(filename, payload) {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-    type: 'application/json',
-  });
+  downloadFile(filename, JSON.stringify(payload, null, 2), 'application/json');
+}
+
+export function downloadFile(filename, content, type) {
+  const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -37,7 +39,7 @@ export function downloadJson(filename, payload) {
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function buildExportFilename(today) {
@@ -61,9 +63,13 @@ export function parseImportFile(text) {
     return { ok: false, error: 'В файле нет массива vacancies.' };
   }
 
-  const vacancies = list.map(normalizeVacancy).filter(Boolean);
+  const vacancies = list.map(normalizeVacancy);
   if (vacancies.length === 0) {
     return { ok: false, error: 'В файле нет валидных вакансий (нужны компания и должность).' };
+  }
+
+  if (vacancies.includes(null)) {
+    return { ok: false, error: 'У каждой вакансии должны быть компания и должность.' };
   }
 
   return { ok: true, vacancies };

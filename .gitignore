@@ -28,3 +28,10 @@ npm-debug.log*
 # Архив для сдачи
 career-diary-clean.tar.gz
 career-diary-clean.zip
+
+# Старые локальные базы
+*.sqlite
+
+# Результаты браузерных тестов
+site/playwright-report/
+site/test-results/
