@@ -55,6 +55,8 @@ export default function VacancyFormModal({ vacancy, onSave, onClose }) {
     () => JSON.stringify(values) !== JSON.stringify(initialValues),
     [values, initialValues],
   );
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
   const errors = validate(values);
   const isEditing = Boolean(vacancy);
 
@@ -64,13 +66,13 @@ export default function VacancyFormModal({ vacancy, onSave, onClose }) {
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.key !== 'Escape' || askDiscard) return;
+      if (event.key !== 'Escape' || askDiscard || saving) return;
       if (isDirty) setAskDiscard(true);
       else onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [askDiscard, isDirty, onClose]);
+  }, [askDiscard, isDirty, onClose, saving]);
 
   // Клавиатурная ловушка: Tab не уходит из формы на страницу под модалкой.
   useEffect(() => {
@@ -99,6 +101,7 @@ export default function VacancyFormModal({ vacancy, onSave, onClose }) {
   }, [askDiscard]);
 
   const requestClose = () => {
+    if (saving) return;
     if (isDirty) setAskDiscard(true);
     else onClose();
   };
@@ -137,20 +140,29 @@ export default function VacancyFormModal({ vacancy, onSave, onClose }) {
     }
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     setSubmitted(true);
     if (Object.keys(errors).length > 0) return;
 
-    onSave({
-      company: values.company.trim(),
-      position: values.position.trim(),
-      status: values.status,
-      testDeadline: values.testDeadline || null,
-      nextInterviewAt: values.nextInterviewAt || null,
-      link: values.link.trim() || null,
-      notes: values.notes.trim(),
-    });
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSave({
+        company: values.company.trim(),
+        position: values.position.trim(),
+        status: values.status,
+        testDeadline: values.testDeadline || null,
+        nextInterviewAt: values.nextInterviewAt || null,
+        link: values.link.trim() || null,
+        notes: values.notes.trim(),
+      });
+    } catch {
+      setSaveError('Не удалось сохранить вакансию. Попробуйте ещё раз.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const companyError = submitted ? errors.company : undefined;
@@ -176,6 +188,7 @@ export default function VacancyFormModal({ vacancy, onSave, onClose }) {
         </h2>
 
         <form className="vacancy-form" onSubmit={handleSubmit} noValidate>
+          {saveError && <p className="warning-banner" role="alert">{saveError}</p>}
           <div className="form-grid">
             <div className="field">
               <label htmlFor="company">
@@ -316,7 +329,7 @@ export default function VacancyFormModal({ vacancy, onSave, onClose }) {
             <button type="button" className="btn" onClick={requestClose}>
               Отмена
             </button>
-            <button type="submit" className="btn btn-primary">
+            <button type="submit" className="btn btn-primary" disabled={saving}>
               Сохранить
             </button>
           </div>

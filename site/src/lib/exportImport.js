@@ -61,9 +61,13 @@ export function parseImportFile(text) {
     return { ok: false, error: 'В файле нет массива vacancies.' };
   }
 
-  const vacancies = list.map(normalizeVacancy).filter(Boolean);
+  const vacancies = list.map(normalizeVacancy);
   if (vacancies.length === 0) {
     return { ok: false, error: 'В файле нет валидных вакансий (нужны компания и должность).' };
+  }
+
+  if (vacancies.includes(null)) {
+    return { ok: false, error: 'У каждой вакансии должны быть компания и должность.' };
   }
 
   return { ok: true, vacancies };

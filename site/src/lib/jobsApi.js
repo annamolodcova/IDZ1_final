@@ -59,9 +59,9 @@ function cleanHtml(value) {
   if (typeof document === 'undefined') {
     return cleanText(html.replace(/<[^>]+>/g, ' '));
   }
-  const container = document.createElement('div');
+  const container = document.createElement('template');
   container.innerHTML = html;
-  return cleanText(container.textContent || '');
+  return cleanText(container.content.textContent || '');
 }
 
 function truncate(text) {

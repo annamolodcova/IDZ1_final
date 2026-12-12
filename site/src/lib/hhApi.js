@@ -98,9 +98,9 @@ export function mapHhToForm(hhData) {
 
   const cleanText = (html) => {
     if (!html) return '';
-    const container = document.createElement('div');
+    const container = document.createElement('template');
     container.innerHTML = html;
-    return (container.textContent || '').replace(/\s+\n/g, '\n').trim();
+    return (container.content.textContent || '').replace(/\s+\n/g, '\n').trim();
   };
 
   return {

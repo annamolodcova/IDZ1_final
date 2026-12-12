@@ -160,9 +160,7 @@ export default function SettingsModal({
             Хранилище
           </h3>
           <p className="settings-note">
-            Локальная база SQLite: данные сохраняются в файл <code>career-diary.sqlite</code> в
-            папке проекта на вашем компьютере и синхронизируются с дисковым хранилищем браузера
-            (OPFS / IndexedDB).
+            Вакансии сохраняются в Supabase и доступны после входа в этот профиль.
           </p>
           {warning && (
             <p className="warning-banner" role="status">

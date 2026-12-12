@@ -1,89 +1,61 @@
-import { useCallback, useEffect, useState } from 'react';
-import { initDatabase, getStorageWarning } from '../lib/db.js';
-import {
-  getCurrentUser,
-  login as loginRequest,
-  loginDemo as loginDemoRequest,
-  logout as logoutRequest,
-  register as registerRequest,
-  updateProfileName,
-} from '../lib/auth.js';
+import { useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase.js';
 
-/**
- * Состояние авторизации: загрузка → гость → вошедший пользователь.
- * Сессия хранится в localStorage, поэтому вход переживает перезагрузку.
- */
+function profile(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.user_metadata?.name || user.email || 'Профиль',
+    createdAt: user.created_at,
+  };
+}
+
 export function useAuth() {
-  const [user, setUser] = useState(null);
-  const [status, setStatus] = useState('loading');
+  const [user, setUser] = useState(undefined);
   const [warning, setWarning] = useState(null);
 
   useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      try {
-        await initDatabase();
-        if (cancelled) return;
-        const current = getCurrentUser();
-        setUser(current);
-        setStatus(current ? 'authenticated' : 'guest');
-        setWarning(getStorageWarning());
-      } catch (error) {
-        console.error('Не удалось открыть базу данных:', error);
-        if (cancelled) return;
-        setStatus('guest');
-        setWarning('Не удалось открыть базу данных — данные не сохранятся.');
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+    if (!supabase) return;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(profile(session?.user));
+    });
+    return () => subscription.unsubscribe();
   }, []);
 
-  const login = useCallback(async (credentials) => {
-    const result = await loginRequest(credentials);
-    if (result.ok) {
-      setUser(result.user);
-      setStatus('authenticated');
+  const login = async ({ email, password }) => {
+    if (!supabase) return { ok: false, error: 'Подключение к Supabase не настроено.' };
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) {
+      return {
+        ok: false,
+        error: error.code === 'invalid_credentials'
+          ? 'Проверьте почту и пароль.'
+          : 'Не удалось войти. Попробуйте ещё раз.',
+      };
     }
-    return result;
-  }, []);
+    setWarning(null);
+    return { ok: true };
+  };
 
-  const register = useCallback(async (payload) => {
-    const result = await registerRequest(payload);
-    if (result.ok) {
-      setUser(result.user);
-      setStatus('authenticated');
-    }
-    return result;
-  }, []);
+  const logout = async () => {
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    setWarning(error ? 'Не удалось выйти. Попробуйте ещё раз.' : null);
+  };
 
-  const loginDemo = useCallback(async () => {
-    const result = await loginDemoRequest();
-    if (result.ok) {
-      setUser(result.user);
-      setStatus('authenticated');
-    }
-    return result;
-  }, []);
+  const rename = async (name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return { ok: false, error: 'Введите имя.' };
+    const { error } = await supabase.auth.updateUser({ data: { name: trimmed } });
+    return error ? { ok: false, error: 'Не удалось сохранить имя.' } : { ok: true };
+  };
 
-  const logout = useCallback(() => {
-    logoutRequest();
-    setUser(null);
-    setStatus('guest');
-  }, []);
-
-  const rename = useCallback(
-    async (name) => {
-      if (!user) return { ok: false, error: 'Нет активного профиля' };
-      const result = await updateProfileName(user.id, name);
-      if (result.ok) setUser(result.user);
-      return result;
-    },
-    [user],
-  );
-
-  return { user, status, warning, login, register, loginDemo, logout, rename, setWarning };
+  return {
+    user,
+    status: !supabase || user === null ? 'guest' : user ? 'authenticated' : 'loading',
+    warning: supabase ? warning : 'Подключение к Supabase не настроено.',
+    login,
+    logout,
+    rename,
+  };
 }

@@ -9,7 +9,7 @@ import AuthScreen from './components/AuthScreen.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import JobSearchModal from './components/JobSearchModal.jsx';
 import { useAuth } from './hooks/useAuth.js';
-import { useVacanciesSql } from './hooks/useVacanciesSql.js';
+import { useVacancies } from './hooks/useVacancies.js';
 import { STATUSES } from './lib/statuses.js';
 import { dayNumber, firstFutureDate, isPast, todayISO } from './lib/dates.js';
 import {
@@ -66,13 +66,13 @@ function isTypingTarget(target) {
 }
 
 export default function App() {
-  const { user, status, warning: authWarning, login, register, loginDemo, logout, rename } = useAuth();
+  const { user, status, warning: authWarning, login, logout, rename } = useAuth();
 
   if (status === 'loading') {
     return (
       <div className="app">
         <div className="loading-state" role="status">
-          Загрузка базы данных…
+          Загрузка…
         </div>
       </div>
     );
@@ -82,8 +82,6 @@ export default function App() {
     return (
       <AuthScreen
         onLogin={login}
-        onRegister={register}
-        onDemo={loginDemo}
         storageWarning={authWarning}
       />
     );
@@ -91,6 +89,7 @@ export default function App() {
 
   return (
     <Diary
+      key={user.id}
       user={user}
       onLogout={logout}
       onRename={rename}
@@ -102,15 +101,16 @@ export default function App() {
 function Diary({ user, onLogout, onRename, storageWarning }) {
   const {
     vacancies,
-    warning,
-    initializing,
+    busy,
+    loadStatus,
+    retry,
     addVacancy,
     updateVacancy,
     removeVacancy,
     restoreVacancy,
     importVacancies,
     loadSamples,
-  } = useVacanciesSql(user.id);
+  } = useVacancies(user.id);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -127,7 +127,6 @@ function Diary({ user, onLogout, onRename, storageWarning }) {
   const profileButtonRef = useRef(null);
   const searchRef = useRef(null);
   const restoreFocusRef = useRef(null);
-  const undoRef = useRef(null);
 
   const counts = useMemo(() => {
     const result = Object.fromEntries(STATUSES.map((item) => [item.id, 0]));
@@ -156,7 +155,7 @@ function Diary({ user, onLogout, onRename, storageWarning }) {
   }, [vacancies, search, statusFilter]);
 
   const hasFilters = statusFilter !== 'all' || search.trim() !== '';
-  const dataWarning = warning || storageWarning;
+  const dataWarning = loadStatus === 'error' ? 'Не удалось загрузить вакансии.' : storageWarning;
   const existingLinks = useMemo(
     () => new Set(vacancies.map((vacancy) => vacancy.link).filter(Boolean)),
     [vacancies],
@@ -194,9 +193,10 @@ function Diary({ user, onLogout, onRename, storageWarning }) {
   };
 
   const openCreate = useCallback(() => {
+    if (loadStatus !== 'ready') return;
     rememberFocus();
     setFormState({ mode: 'create' });
-  }, []);
+  }, [loadStatus]);
 
   const openEdit = (vacancy) => {
     rememberFocus();
@@ -225,31 +225,30 @@ function Diary({ user, onLogout, onRename, storageWarning }) {
 
   const showHighlight = (id) => setHighlight({ id, ts: Date.now() });
 
-  const handleSave = (payload) => {
-    if (formState?.mode === 'edit') {
-      const { id } = formState.vacancy;
-      updateVacancy(id, payload);
-      setNotice({ text: 'Изменения сохранены' });
-      showHighlight(id);
-    } else {
-      const created = addVacancy(payload);
-      setNotice({ text: 'Вакансия добавлена' });
-      showHighlight(created.id);
-    }
+  const handleSave = async (payload) => {
+    const editing = formState?.mode === 'edit';
+    const saved = await (editing ? updateVacancy(formState.vacancy.id, payload) : addVacancy(payload));
+    if (!saved) return;
+    setNotice({ text: editing ? 'Изменения сохранены' : 'Вакансия добавлена' });
+    if (!editing) resetFilters();
+    setViewMode('list');
+    showHighlight(saved.id);
     closeForm();
   };
 
-  const handleDeleteConfirm = () => {
-    if (!pendingDelete) return;
+  const handleDeleteConfirm = async () => {
     const removed = pendingDelete;
-    removeVacancy(removed.id);
-    undoRef.current = removed;
+    if (!removed || !await removeVacancy(removed.id)) return;
     setNotice({
       text: 'Вакансия удалена',
-      undo: () => {
-        restoreVacancy(undoRef.current);
-        setNotice({ text: 'Вакансия восстановлена' });
-        showHighlight(removed.id);
+      undo: async () => {
+        try {
+          if (!await restoreVacancy(removed)) return;
+          setNotice({ text: 'Вакансия восстановлена' });
+          showHighlight(removed.id);
+        } catch {
+          setNotice({ text: 'Не удалось восстановить вакансию' });
+        }
       },
     });
     closeDelete();
@@ -277,8 +276,13 @@ function Diary({ user, onLogout, onRename, storageWarning }) {
     event.target.value = '';
     if (!file) return;
 
-    const text = await file.text();
-    const result = parseImportFile(text);
+    let result;
+    try {
+      result = parseImportFile(await file.text());
+    } catch {
+      setNotice({ text: 'Не удалось прочитать файл.' });
+      return;
+    }
     if (!result.ok) {
       setNotice({ text: `Импорт не выполнен: ${result.error}` });
       return;
@@ -287,9 +291,8 @@ function Diary({ user, onLogout, onRename, storageWarning }) {
     setPendingImport(result.vacancies);
   };
 
-  const confirmImport = () => {
-    if (!pendingImport) return;
-    importVacancies(pendingImport);
+  const confirmImport = async () => {
+    if (!pendingImport || !await importVacancies(pendingImport)) return;
     setNotice({ text: `Импортировано: ${pluralRecords(pendingImport.length)}` });
     setPendingImport(null);
     resetFilters();
@@ -305,23 +308,31 @@ function Diary({ user, onLogout, onRename, storageWarning }) {
     restoreFocus();
   };
 
-  const handleAddFromCatalog = (job) => {
+  const handleAddFromCatalog = async (job) => {
     if (!job) return;
     if (job.url && existingLinks.has(job.url)) {
       setNotice({ text: 'Эта вакансия уже есть в дневнике' });
       return;
     }
 
-    const created = addVacancy({
-      company: job.company,
-      position: job.position,
-      status: 'applied',
-      testDeadline: null,
-      nextInterviewAt: null,
-      link: job.url,
-      notes: job.notes ?? '',
-    });
-
+    let created;
+    try {
+      created = await addVacancy({
+        company: job.company,
+        position: job.position,
+        status: 'applied',
+        testDeadline: null,
+        nextInterviewAt: null,
+        link: job.url,
+        notes: job.notes ?? '',
+      });
+    } catch {
+      setNotice({ text: 'Не удалось добавить вакансию из каталога' });
+      return;
+    }
+    if (!created) return;
+    resetFilters();
+    setViewMode('list');
     setNotice({ text: `Добавлено из каталога: ${job.position}` });
     showHighlight(created.id);
     closeCatalog();
@@ -392,7 +403,7 @@ function Diary({ user, onLogout, onRename, storageWarning }) {
           >
             <span className="profile-name">{user.name}</span>
           </button>
-          <button ref={addButtonRef} type="button" className="btn btn-primary" onClick={openCreate}>
+          <button ref={addButtonRef} type="button" className="btn btn-primary" onClick={openCreate} disabled={loadStatus !== 'ready' || busy}>
             + Вакансия
           </button>
         </div>
@@ -422,9 +433,11 @@ function Diary({ user, onLogout, onRename, storageWarning }) {
         </p>
       )}
 
-      {initializing ? (
+      {loadStatus === 'error' ? (
+        <button type="button" className="btn" onClick={retry}>Повторить загрузку</button>
+      ) : loadStatus === 'loading' ? (
         <div className="loading-state" role="status">
-          Загрузка базы данных…
+          Загрузка…
         </div>
       ) : (
         <>
@@ -463,7 +476,17 @@ function Diary({ user, onLogout, onRename, storageWarning }) {
           )}
 
           {showEmptyState && (
-            <EmptyState onAdd={openCreate} onLoadSamples={loadSamples} onFind={openCatalog} />
+            <EmptyState
+              onAdd={openCreate}
+              onLoadSamples={async () => {
+                try {
+                  await loadSamples();
+                } catch {
+                  setNotice({ text: 'Не удалось загрузить примеры' });
+                }
+              }}
+              onFind={openCatalog}
+            />
           )}
 
           {showNoResults && (
