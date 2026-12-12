@@ -38,6 +38,28 @@ export function useAuth() {
     return { ok: true };
   };
 
+  const register = async ({ email, password }) => {
+    if (!supabase) return { ok: false, error: 'Подключение к Supabase не настроено.' };
+    const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
+    if (error) {
+      const messages = {
+        email_exists: 'Аккаунт с этой почтой уже есть. Войдите в него.',
+        user_already_exists: 'Аккаунт с этой почтой уже есть. Войдите в него.',
+        weak_password: 'Выберите более надёжный пароль.',
+        over_request_rate_limit: 'Слишком много попыток. Попробуйте немного позже.',
+        signup_disabled: 'Регистрация пока отключена. Попробуйте войти.',
+      };
+      return { ok: false, error: messages[error.code] || 'Не удалось зарегистрироваться. Попробуйте ещё раз.' };
+    }
+
+    // На случай, если подтверждение почты снова включат в Supabase.
+    if (!data.session) {
+      return { ok: true, message: 'Проверьте почту для подтверждения, затем войдите.' };
+    }
+    setWarning(null);
+    return { ok: true };
+  };
+
   const logout = async () => {
     const { error } = await supabase.auth.signOut({ scope: 'local' });
     setWarning(error ? 'Не удалось выйти. Попробуйте ещё раз.' : null);
@@ -55,6 +77,7 @@ export function useAuth() {
     status: !supabase || user === null ? 'guest' : user ? 'authenticated' : 'loading',
     warning: supabase ? warning : 'Подключение к Supabase не настроено.',
     login,
+    register,
     logout,
     rename,
   };

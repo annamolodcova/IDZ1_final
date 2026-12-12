@@ -66,7 +66,7 @@ function isTypingTarget(target) {
 }
 
 export default function App() {
-  const { user, status, warning: authWarning, login, logout, rename } = useAuth();
+  const { user, status, warning: authWarning, login, register, logout, rename } = useAuth();
 
   if (status === 'loading') {
     return (
@@ -82,6 +82,7 @@ export default function App() {
     return (
       <AuthScreen
         onLogin={login}
+        onRegister={register}
         storageWarning={authWarning}
       />
     );
