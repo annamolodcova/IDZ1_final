@@ -2,6 +2,7 @@ name: Проверка и публикация
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches: [main]
 
@@ -30,13 +31,25 @@ jobs:
       - run: npm test
       - run: npm run test:browser
       - name: Проверить настройки выпуска
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          test -n "$VITE_SUPABASE_URL"
-          test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
+          node --input-type=module <<'EOF'
+          const rawUrl = process.env.VITE_SUPABASE_URL || '';
+          const url = URL.canParse(rawUrl) ? new URL(rawUrl) : null;
+          if (!url || !rawUrl.startsWith('https://') || /\s/.test(rawUrl) ||
+              url.pathname !== '/' || url.search || url.hash || url.username || url.password) {
+            console.error('VITE_SUPABASE_URL должен содержать только HTTPS-адрес проекта из Supabase Connect.');
+            process.exitCode = 1;
+          }
+          const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
+          if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) {
+            console.error('VITE_SUPABASE_PUBLISHABLE_KEY должен содержать только ключ sb_publishable_… из Supabase Connect.');
+            process.exitCode = 1;
+          }
+          EOF
       - name: Собрать сайт
         run: npm run build
         env:
@@ -44,15 +57,15 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
       - name: Записать коммит выпуска
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: printf '{"sha":"%s"}\n' "$GITHUB_SHA" > dist/release.json
       - uses: actions/upload-pages-artifact@v4
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: site/dist
 
   deploy:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: check
     runs-on: ubuntu-latest
     permissions:
