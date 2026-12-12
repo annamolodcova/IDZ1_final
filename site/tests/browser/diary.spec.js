@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
 const user = { id: 'a34a6789-3b71-4548-9635-01aa12345678', email: 'browser@example.test', user_metadata: {} };
@@ -44,11 +45,18 @@ test('сохранение показывает карточку и восста
   const records = await mockDiary(page);
   await page.getByLabel('Компания').fill('Учебная компания');
   await page.getByLabel('Должность').fill('Стажёр');
+  await page.getByLabel('Дедлайн тестового').fill('2026-12-15');
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Учебная компания' })).toBeVisible();
   expect(records).toHaveLength(1);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Учебная компания' })).toBeVisible();
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'В календарь' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('career-diary.ics');
+  expect(await readFile(await file.path(), 'utf8')).toContain('DTSTART;VALUE=DATE:20261215');
 });
 
 test('форма показывает ошибки и не отправляет пустую вакансию', async ({ page }) => {
@@ -57,4 +65,17 @@ test('форма показывает ошибки и не отправляет 
   await expect(page.getByText('Укажите компанию', { exact: true })).toBeVisible();
   await expect(page.getByText('Укажите должность', { exact: true })).toBeVisible();
   expect(records).toHaveLength(0);
+});
+
+test('сбой сохранения оставляет введённые поля в форме', async ({ page }) => {
+  await mockDiary(page);
+  await page.route('https://career-diary-test.supabase.co/rest/v1/vacancies*', async (route) => {
+    await route.fulfill({ status: 503, json: { message: 'Тестовая недоступность сервера' } });
+  });
+  const company = page.getByLabel('Компания');
+  await company.fill('Учебная компания');
+  await page.getByLabel('Должность').fill('Стажёр');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('Не удалось сохранить вакансию. Попробуйте ещё раз.');
+  await expect(company).toHaveValue('Учебная компания');
 });

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import StatusBadge from './StatusBadge.jsx';
+import { buildCalendarFile } from '../lib/calendarExport.js';
+import { downloadFile } from '../lib/exportImport.js';
 import { safeVacancyLink } from '../lib/storage.js';
 import DateBadge from './DateBadge.jsx';
 
@@ -108,6 +110,15 @@ export default function VacancyCard({ vacancy, highlighted, onEdit, onDelete }) 
         )}
 
         <div className="vacancy-actions">
+          {hasDates && (
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={() => downloadFile('career-diary.ics', buildCalendarFile(vacancy), 'text/calendar;charset=utf-8')}
+            >
+              В календарь
+            </button>
+          )}
           <button type="button" className="btn btn-small" onClick={onEdit}>
             Изменить
           </button>
